@@ -1,0 +1,461 @@
+pcall(function() game:GetService("StarterGui"):SetCore("SendNotification",{Title="Nova Pickup",Text="สคริปต์เริ่มทำงาน",Duration=6}) end)
+local P=game:GetService("Players")
+local RS=game:GetService("RunService")
+local UIS=game:GetService("UserInputService")
+local lp=P.LocalPlayer
+local C={Bg=Color3.fromRGB(16,18,28),Panel=Color3.fromRGB(24,27,41),Line=Color3.fromRGB(44,49,70),Text=Color3.fromRGB(236,238,248),Sub=Color3.fromRGB(138,146,176),Acc=Color3.fromRGB(255,176,64),Dark=Color3.fromRGB(20,20,24)}
+
+local function attach(g)
+	local list={function() return gethui() end,function() return game:GetService("CoreGui") end,function() return lp:WaitForChild("PlayerGui",10) end}
+	for _,f in ipairs(list) do
+		local ok,p=pcall(f)
+		if ok and p then
+			local ok2=pcall(function() g.Parent=p end)
+			if ok2 and g.Parent==p then return p end
+		end
+	end
+	return nil
+end
+local function new(cls,props,kids)
+	local o=Instance.new(cls)
+	local par=props.Parent
+	for k,v in pairs(props) do
+		if k~="Parent" then o[k]=v end
+	end
+	for _,c in ipairs(kids or {}) do c.Parent=o end
+	o.Parent=par
+	return o
+end
+local function cr(r) return new("UICorner",{CornerRadius=UDim.new(0,r)}) end
+local function lbl(par,text,size,col,bold,pos,sz,al)
+	return new("TextLabel",{Text=text,TextSize=size,TextColor3=col,BackgroundTransparency=1,Font=bold and Enum.Font.GothamBold or Enum.Font.Gotham,Position=pos,Size=sz,TextXAlignment=al or Enum.TextXAlignment.Left,Parent=par})
+end
+local function btn(par,text,pos,sz,bg,fg,fn)
+	local b=new("TextButton",{Text=text,TextSize=14,Font=Enum.Font.GothamBold,TextColor3=fg,BackgroundColor3=bg,Position=pos,Size=sz,AutoButtonColor=false,Parent=par},{cr(8)})
+	if fn then b.Activated:Connect(fn) end
+	return b
+end
+local function sw(par,pos,init,fn)
+	local on=init
+	local b=new("TextButton",{Text="",Position=pos,Size=UDim2.fromOffset(44,24),AutoButtonColor=false,BackgroundColor3=on and C.Acc or C.Line,BorderSizePixel=0,Parent=par},{cr(12)})
+	local k=new("Frame",{AnchorPoint=Vector2.new(0,0.5),Size=UDim2.fromOffset(18,18),Position=on and UDim2.new(1,-21,0.5,0) or UDim2.new(0,3,0.5,0),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0,Parent=b},{cr(9)})
+	b.Activated:Connect(function()
+		on=not on
+		b.BackgroundColor3=on and C.Acc or C.Line
+		k.Position=on and UDim2.new(1,-21,0.5,0) or UDim2.new(0,3,0.5,0)
+		fn(on)
+	end)
+	return b
+end
+local function showError(t)
+	local g=new("ScreenGui",{Name="NovaError",ResetOnSpawn=false,DisplayOrder=999})
+	attach(g)
+	new("TextLabel",{Size=UDim2.new(0.9,0,0,140),Position=UDim2.new(0.05,0,0.1,0),BackgroundColor3=Color3.fromRGB(120,20,20),TextColor3=Color3.new(1,1,1),TextSize=14,TextWrapped=true,Text="Nova error:\n"..tostring(t),Parent=g})
+end
+
+local function main()
+	local conns={}
+	local gui=new("ScreenGui",{Name="NovaPickup",ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=50})
+	local host=attach(gui)
+	if not host then error("วาง GUI ไม่ได้เลยทั้ง 3 ที่") end
+	for _,c in ipairs(host:GetChildren()) do
+		if c.Name=="NovaPickup" and c~=gui then c:Destroy() end
+	end
+
+	local mainF=new("Frame",{Size=UDim2.fromOffset(300,310),Position=UDim2.new(0.5,-150,0.5,-155),BackgroundColor3=C.Bg,BorderSizePixel=0,Parent=gui},{cr(12)})
+	local head=new("Frame",{Size=UDim2.new(1,0,0,36),BackgroundTransparency=1,Parent=mainF})
+	lbl(head,"Nova Pickup",15,C.Text,true,UDim2.fromOffset(14,8),UDim2.fromOffset(140,20))
+
+	local function drag(handle,target,onTap)
+		local dragging,moved,sIn,sPos=false,false,nil,nil
+		table.insert(conns,handle.InputBegan:Connect(function(i)
+			if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
+				dragging=true moved=false sIn=i.Position sPos=target.Position
+				i.Changed:Connect(function()
+					if i.UserInputState==Enum.UserInputState.End then
+						dragging=false
+						if not moved and onTap then onTap() end
+					end
+				end)
+			end
+		end))
+		table.insert(conns,UIS.InputChanged:Connect(function(i)
+			if dragging and (i.UserInputType==Enum.UserInputType.MouseMovement or i.UserInputType==Enum.UserInputType.Touch) then
+				local d=i.Position-sIn
+				if d.Magnitude>6 then moved=true end
+				if moved then target.Position=UDim2.new(sPos.X.Scale,sPos.X.Offset+d.X,sPos.Y.Scale,sPos.Y.Offset+d.Y) end
+			end
+		end))
+	end
+
+	local function slider(par,pos,wOff,mn,mx,step,cb,scroll)
+		local trk=new("Frame",{Size=UDim2.new(1,wOff,0,8),Position=pos,BackgroundColor3=C.Line,BorderSizePixel=0,Parent=par},{cr(4)})
+		local fill=new("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=C.Acc,BorderSizePixel=0,Parent=trk},{cr(4)})
+		local knob=new("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Size=UDim2.fromOffset(22,22),Position=UDim2.fromScale(1,0.5),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0,ZIndex=3,Parent=trk},{cr(11)})
+		local hit=new("TextButton",{Size=UDim2.new(1,0,0,36),Position=UDim2.fromOffset(0,-14),BackgroundTransparency=1,Text="",ZIndex=4,Parent=trk})
+		local val=mx
+		local function set(v)
+			val=math.clamp(math.floor(v/step+0.5)*step,mn,mx)
+			local rel=(val-mn)/(mx-mn)
+			fill.Size=UDim2.fromScale(rel,1)
+			knob.Position=UDim2.fromScale(rel,0.5)
+			cb(val)
+		end
+		local sl=false
+		local function fx(x) set(mn+math.clamp((x-trk.AbsolutePosition.X)/trk.AbsoluteSize.X,0,1)*(mx-mn)) end
+		table.insert(conns,hit.InputBegan:Connect(function(i)
+			if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
+				sl=true
+				if scroll then scroll.ScrollingEnabled=false end
+				fx(i.Position.X)
+				i.Changed:Connect(function()
+					if i.UserInputState==Enum.UserInputState.End then
+						sl=false
+						if scroll then scroll.ScrollingEnabled=true end
+					end
+				end)
+			end
+		end))
+		table.insert(conns,UIS.InputChanged:Connect(function(i)
+			if sl and (i.UserInputType==Enum.UserInputType.MouseMovement or i.UserInputType==Enum.UserInputType.Touch) then fx(i.Position.X) end
+		end))
+		return set,function() return val end
+	end
+
+	-- พื้นที่เนื้อหา (เลื่อนได้)
+	local sc=new("ScrollingFrame",{Size=UDim2.new(1,-16,1,-46),Position=UDim2.fromOffset(8,40),BackgroundColor3=C.Panel,BorderSizePixel=0,ScrollBarThickness=3,CanvasSize=UDim2.new(0,0,0,450),ClipsDescendants=true,Parent=mainF},{cr(8)})
+	local ct=new("Frame",{Size=UDim2.new(1,-16,0,430),Position=UDim2.fromOffset(8,8),BackgroundTransparency=1,Parent=sc})
+
+	-- ===== เก็บของออโต้ =====
+	local pickOn=false
+	local pickRange=15 -- เมตร (สูงสุด 30)
+	local pickFilter=false -- true = เก็บเฉพาะของที่ชื่อ/ข้อความเข้าข่ายของดร็อป
+	local touchOn=false -- true = รวมของที่เก็บด้วยการเดินชน
+	local TEXT_WORDS={"pick","take","loot","collect","grab","get","เก็บ","หยิบ","รับ"}
+	local NAME_WORDS={"drop","loot","pick","item","coin","cash","collect"}
+	local PICK_CD=1.2
+	local pickCount=0
+	local prompts,clicks,touches,pickBusy,attempt={},{},{},{},{}
+	local cnt={P=0,C=0,T=0}
+	local scanned=false
+	local good=nil
+	local pStatus,cntL,namesL
+	local lastPs,lastCnt="",""
+
+	local function setPs(t)
+		if pStatus and t~=lastPs then
+			lastPs=t
+			pStatus.Text=t
+		end
+	end
+	local function addObj(o)
+		if o:IsA("ProximityPrompt") then
+			if prompts[o]==nil then cnt.P=cnt.P+1 end
+			prompts[o]=0
+		elseif o:IsA("ClickDetector") then
+			if clicks[o]==nil then cnt.C=cnt.C+1 end
+			clicks[o]=0
+		elseif o:IsA("TouchInterest") then
+			local p=o.Parent
+			if p and p:IsA("BasePart") then
+				if touches[p]==nil then cnt.T=cnt.T+1 end
+				touches[p]=0
+			end
+		end
+	end
+	local function remObj(o)
+		if prompts[o]~=nil then
+			prompts[o]=nil
+			cnt.P=cnt.P-1
+		end
+		if clicks[o]~=nil then
+			clicks[o]=nil
+			cnt.C=cnt.C-1
+		end
+		if touches[o]~=nil then
+			touches[o]=nil
+			cnt.T=cnt.T-1
+		end
+		pickBusy[o]=nil
+		attempt[o]=nil
+		if o:IsA("TouchInterest") then
+			local p=o.Parent
+			if p and touches[p]~=nil then
+				touches[p]=nil
+				cnt.T=cnt.T-1
+			end
+		end
+	end
+	task.spawn(function()
+		local n=0
+		for _,o in ipairs(workspace:GetDescendants()) do
+			addObj(o)
+			n=n+1
+			if n%800==0 then task.wait() end
+		end
+		scanned=true
+	end)
+	table.insert(conns,workspace.DescendantAdded:Connect(addObj))
+	table.insert(conns,workspace.DescendantRemoving:Connect(remObj))
+
+	local function objPos(o)
+		local p=o.Parent
+		if not p then return nil end
+		if p:IsA("BasePart") then return p.Position end
+		if p:IsA("Attachment") then return p.WorldPosition end
+		if p:IsA("Model") then
+			local ok,cf=pcall(function() return p:GetPivot() end)
+			if ok then return cf.Position end
+		end
+		local bp=p:FindFirstAncestorWhichIsA("BasePart")
+		if bp then return bp.Position end
+		return nil
+	end
+	local function hasWord(s,list)
+		s=string.lower(s)
+		for _,w in ipairs(list) do
+			if s:find(w,1,true) then return true end
+		end
+		return false
+	end
+	local function matchName(o)
+		local pn=o.Parent and o.Parent.Name or ""
+		return hasWord(pn,NAME_WORDS) or hasWord(o.Name,NAME_WORDS)
+	end
+	local function matchPrompt(o)
+		if not pickFilter then return true end
+		local s=""
+		pcall(function() s=o.ActionText.." "..o.ObjectText end)
+		if hasWord(s,TEXT_WORDS) then return true end
+		return matchName(o) or hasWord(o.Parent and o.Parent.Parent and o.Parent.Parent.Name or "",NAME_WORDS)
+	end
+
+	-- วิธีเก็บของแบบพรอมต์: fire -> hold -> key (สลับเองเมื่อไม่ติด)
+	local order={"fire","hold","key"}
+	local function pickMethod(pr)
+		local n=attempt[pr] or 0
+		if good and n==0 then return good end
+		local list={}
+		for _,m in ipairs(order) do
+			if m~="fire" or fireproximityprompt then table.insert(list,m) end
+		end
+		return list[n%#list+1]
+	end
+	local function runPrompt(pr,m)
+		pcall(function()
+			pr.RequiresLineOfSight=false
+			pr.HoldDuration=0
+			if pr.MaxActivationDistance<pickRange+2 then pr.MaxActivationDistance=pickRange+2 end
+		end)
+		if m=="fire" then
+			pcall(function() fireproximityprompt(pr) end)
+		elseif m=="hold" then
+			pcall(function()
+				pr:InputHoldBegin()
+				task.wait(0.1)
+				pr:InputHoldEnd()
+			end)
+		else
+			pcall(function()
+				local vim=game:GetService("VirtualInputManager")
+				local k=pr.KeyboardKeyCode
+				if k==Enum.KeyCode.Unknown then k=Enum.KeyCode.E end
+				vim:SendKeyEvent(true,k,false,game)
+				task.wait(0.1)
+				vim:SendKeyEvent(false,k,false,game)
+			end)
+		end
+	end
+
+	local pAcc,cAcc=0,0
+	table.insert(conns,RS.Heartbeat:Connect(function(dt)
+		cAcc=cAcc+dt
+		if cAcc>=0.5 then
+			cAcc=0
+			local t=string.format("สแกนเจอ P:%d C:%d T:%d%s",cnt.P,cnt.C,cnt.T,scanned and "" or " (กำลังสแกน)")
+			if cntL and t~=lastCnt then
+				lastCnt=t
+				cntL.Text=t
+			end
+		end
+		if not pickOn then return end
+		pAcc=pAcc+dt
+		if pAcc<0.3 then return end
+		pAcc=0
+		local char=lp.Character
+		local hrp=char and char:FindFirstChild("HumanoidRootPart")
+		local hum=char and char:FindFirstChildOfClass("Humanoid")
+		if not hrp or not hum or hum.Health<=0 then return end
+		local me=hrp.Position
+		local now=os.clock()
+
+		for pr,nextT in pairs(prompts) do
+			if now>=nextT and pr.Enabled and not pickBusy[pr] and not pr:IsDescendantOf(char) then
+				local pos=objPos(pr)
+				if pos and (pos-me).Magnitude<=pickRange and matchPrompt(pr) then
+					prompts[pr]=now+PICK_CD
+					pickBusy[pr]=true
+					task.spawn(function()
+						local m=pickMethod(pr)
+						runPrompt(pr,m)
+						task.wait(0.5)
+						if (not pr.Parent) or (not pr.Enabled) or (not pr:IsDescendantOf(workspace)) then
+							good=m
+							attempt[pr]=nil
+							pickCount=pickCount+1
+							setPs("เก็บแล้ว "..pickCount.." ชิ้น (วิธี "..m..")")
+						else
+							local n=(attempt[pr] or 0)+1
+							attempt[pr]=n
+							if n>=6 then
+								attempt[pr]=nil
+								prompts[pr]=os.clock()+10
+								setPs("เก็บไม่ติด: "..tostring(pr.Parent and pr.Parent.Name or "?"))
+							else
+								setPs("ไม่ติด ลองวิธีถัดไป ("..n..")")
+							end
+						end
+						pickBusy[pr]=nil
+					end)
+				end
+			end
+		end
+
+		if fireclickdetector then
+			for cd,nextT in pairs(clicks) do
+				if now>=nextT and not cd:IsDescendantOf(char) then
+					local pos=objPos(cd)
+					if pos and (pos-me).Magnitude<=pickRange and (not pickFilter or matchName(cd)) then
+						clicks[cd]=now+PICK_CD
+						pcall(function() fireclickdetector(cd) end)
+						pickCount=pickCount+1
+						setPs("เก็บแล้ว "..pickCount.." ชิ้น (คลิก)")
+					end
+				end
+			end
+		end
+
+		if touchOn and firetouchinterest then
+			for part,nextT in pairs(touches) do
+				if now>=nextT and part.Parent and not part:IsDescendantOf(char) then
+					if (part.Position-me).Magnitude<=pickRange and matchName(part) then
+						touches[part]=now+PICK_CD
+						task.spawn(function()
+							pcall(function()
+								firetouchinterest(hrp,part,0)
+								task.wait(0.05)
+								firetouchinterest(hrp,part,1)
+							end)
+						end)
+						pickCount=pickCount+1
+						setPs("เก็บแล้ว "..pickCount.." ชิ้น (ชน)")
+					end
+				end
+			end
+		end
+	end))
+
+	-- ===== หน้าตา GUI =====
+	lbl(ct,"เปิดเก็บของออโต้",13,C.Text,false,UDim2.fromOffset(4,2),UDim2.new(1,-60,0,20))
+	sw(ct,UDim2.new(1,-48,0,0),false,function(on)
+		pickOn=on
+		setPs(on and "เปิดอยู่ เดินเข้าใกล้ของที่ดร็อป" or "ปิดอยู่")
+	end)
+	lbl(ct,"ระยะเก็บ (สูงสุด 30)",13,C.Text,false,UDim2.fromOffset(4,36),UDim2.new(1,-90,0,20))
+	local pVal=lbl(ct,"15 m",13,C.Acc,true,UDim2.new(1,-84,0,36),UDim2.fromOffset(80,20),Enum.TextXAlignment.Right)
+	local setP=slider(ct,UDim2.fromOffset(8,72),-16,3,30,1,function(v)
+		pickRange=v
+		pVal.Text=v.." m"
+	end,sc)
+	setP(15)
+	lbl(ct,"กรองเฉพาะของที่ดร็อป",13,C.Text,false,UDim2.fromOffset(4,102),UDim2.new(1,-60,0,20))
+	sw(ct,UDim2.new(1,-48,0,100),false,function(on) pickFilter=on end)
+	lbl(ct,"รวมของเก็บด้วยการเดินชน",13,C.Text,false,UDim2.fromOffset(4,134),UDim2.new(1,-60,0,20))
+	sw(ct,UDim2.new(1,-48,0,132),false,function(on) touchOn=on end)
+
+	pStatus=lbl(ct,"ปิดอยู่",12,C.Sub,false,UDim2.fromOffset(4,164),UDim2.new(1,-8,0,20))
+	pStatus.TextTruncate=Enum.TextTruncate.AtEnd
+	cntL=lbl(ct,"สแกนเจอ P:0 C:0 T:0",12,C.Acc,true,UDim2.fromOffset(4,186),UDim2.new(1,-8,0,20))
+
+	btn(ct,"ดูพรอมต์/คลิก/ชนใกล้ตัว",UDim2.fromOffset(0,212),UDim2.new(1,0,0,28),C.Line,C.Text,function()
+		local char=lp.Character
+		local hrp=char and char:FindFirstChild("HumanoidRootPart")
+		if not hrp then return end
+		local me=hrp.Position
+		local list={}
+		local function add(tag,name,d)
+			if d<=30 then table.insert(list,{d=d,t="["..tag.."] "..name}) end
+		end
+		for pr in pairs(prompts) do
+			local pos=objPos(pr)
+			if pos then
+				local at=pr.ActionText
+				add("P",(at~="" and at or "-").."/"..(pr.Parent and pr.Parent.Name or "?"),(pos-me).Magnitude)
+			end
+		end
+		for cd in pairs(clicks) do
+			local pos=objPos(cd)
+			if pos then add("C",cd.Parent and cd.Parent.Name or "?",(pos-me).Magnitude) end
+		end
+		for part in pairs(touches) do
+			if part.Parent and matchName(part) then add("T",part.Name,(part.Position-me).Magnitude) end
+		end
+		table.sort(list,function(a,b) return a.d<b.d end)
+		local out={}
+		for i=1,math.min(8,#list) do
+			out[i]=list[i].t.." ("..math.floor(list[i].d).."m)"
+		end
+		namesL.Text=#out>0 and table.concat(out,"\n") or "ไม่พบพรอมต์/คลิก/ชน ในระยะ 30 m"
+	end)
+	btn(ct,"สแกนของรอบตัว (ดูชื่อ)",UDim2.fromOffset(0,246),UDim2.new(1,0,0,28),C.Line,C.Text,function()
+		local char=lp.Character
+		local hrp=char and char:FindFirstChild("HumanoidRootPart")
+		if not hrp then return end
+		local me=hrp.Position
+		local best={}
+		for _,o in ipairs(workspace:GetDescendants()) do
+			if o:IsA("BasePart") and not o.Anchored and not o:IsDescendantOf(char) then
+				local d=(o.Position-me).Magnitude
+				if d<=30 then
+					local m=o:FindFirstAncestorOfClass("Model")
+					if not (m and m:FindFirstChildOfClass("Humanoid")) then
+						local nm=m and m.Name or o.Name
+						if best[nm]==nil or d<best[nm] then best[nm]=d end
+					end
+				end
+			end
+		end
+		local list={}
+		for nm,d in pairs(best) do table.insert(list,{d=d,t=nm}) end
+		table.sort(list,function(a,b) return a.d<b.d end)
+		local out={}
+		for i=1,math.min(8,#list) do
+			out[i]=list[i].t.." ("..math.floor(list[i].d).."m)"
+		end
+		namesL.Text=#out>0 and table.concat(out,"\n") or "ไม่พบของที่ไม่ได้ยึดติดในระยะ 30 m"
+	end)
+	namesL=lbl(ct,"P=พรอมต์ C=คลิก T=เดินชน กดปุ่มด้านบนเพื่อดูของรอบตัว",11,C.Sub,false,UDim2.fromOffset(4,282),UDim2.new(1,-8,0,140))
+	namesL.TextWrapped=true
+	namesL.TextYAlignment=Enum.TextYAlignment.Top
+
+	-- วงกลมตอนพับ / ปิด
+	local circle=new("TextButton",{Size=UDim2.fromOffset(44,44),Position=UDim2.fromOffset(20,120),BackgroundColor3=C.Acc,Text="N",TextColor3=C.Dark,Font=Enum.Font.GothamBold,TextSize=18,AutoButtonColor=false,Visible=false,ZIndex=10,Parent=gui},{cr(22)})
+	drag(head,mainF)
+	drag(circle,circle,function() circle.Visible=false mainF.Visible=true end)
+	btn(head,"-",UDim2.new(1,-66,0,5),UDim2.fromOffset(26,26),C.Panel,C.Text,function()
+		local p=mainF.AbsolutePosition
+		circle.Position=UDim2.fromOffset(p.X,p.Y)
+		mainF.Visible=false
+		circle.Visible=true
+	end)
+	btn(head,"X",UDim2.new(1,-34,0,5),UDim2.fromOffset(26,26),C.Panel,C.Text,function()
+		pickOn=false
+		for _,c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+		conns={}
+		gui:Destroy()
+	end)
+end
+
+local ok,err=xpcall(main,function(e) return tostring(e) end)
+if not ok then showError(err) end
+-- END
