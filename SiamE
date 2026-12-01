@@ -1,6 +1,7 @@
-pcall(function() game:GetService("StarterGui"):SetCore("SendNotification",{Title="Nova Pickup",Text="สคริปต์เริ่มทำงาน",Duration=6}) end)
+pcall(function() game:GetService("StarterGui"):SetCore("SendNotification",{Title="Nova",Text="สคริปต์เริ่มทำงาน",Duration=8}) end)
 local P=game:GetService("Players")
 local RS=game:GetService("RunService")
+local St=game:GetService("Stats")
 local UIS=game:GetService("UserInputService")
 local lp=P.LocalPlayer
 local C={Bg=Color3.fromRGB(16,18,28),Panel=Color3.fromRGB(24,27,41),Line=Color3.fromRGB(44,49,70),Text=Color3.fromRGB(236,238,248),Sub=Color3.fromRGB(138,146,176),Acc=Color3.fromRGB(255,176,64),Dark=Color3.fromRGB(20,20,24)}
@@ -55,16 +56,24 @@ end
 
 local function main()
 	local conns={}
-	local gui=new("ScreenGui",{Name="NovaPickup",ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=50})
+	local gui=new("ScreenGui",{Name="NovaPanel",ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=50})
 	local host=attach(gui)
 	if not host then error("วาง GUI ไม่ได้เลยทั้ง 3 ที่") end
 	for _,c in ipairs(host:GetChildren()) do
-		if c.Name=="NovaPickup" and c~=gui then c:Destroy() end
+		if c.Name=="NovaPanel" and c~=gui then c:Destroy() end
+	end
+	for _,p in ipairs(P:GetPlayers()) do
+		local h=p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+		if h then
+			for _,c in ipairs(h:GetChildren()) do
+				if c.Name=="NovaESP" then c:Destroy() end
+			end
+		end
 	end
 
-	local mainF=new("Frame",{Size=UDim2.fromOffset(300,310),Position=UDim2.new(0.5,-150,0.5,-155),BackgroundColor3=C.Bg,BorderSizePixel=0,Parent=gui},{cr(12)})
+	local mainF=new("Frame",{Size=UDim2.fromOffset(380,260),Position=UDim2.new(0.5,-190,0.5,-130),BackgroundColor3=C.Bg,BorderSizePixel=0,Parent=gui},{cr(12)})
 	local head=new("Frame",{Size=UDim2.new(1,0,0,36),BackgroundTransparency=1,Parent=mainF})
-	lbl(head,"Nova Pickup",15,C.Text,true,UDim2.fromOffset(14,8),UDim2.fromOffset(140,20))
+	lbl(head,"Nova Panel",15,C.Text,true,UDim2.fromOffset(14,8),UDim2.fromOffset(140,20))
 
 	local function drag(handle,target,onTap)
 		local dragging,moved,sIn,sPos=false,false,nil,nil
@@ -122,144 +131,336 @@ local function main()
 		return set,function() return val end
 	end
 
-	-- พื้นที่เนื้อหา (เลื่อนได้)
-	local sc=new("ScrollingFrame",{Size=UDim2.new(1,-16,1,-46),Position=UDim2.fromOffset(8,40),BackgroundColor3=C.Panel,BorderSizePixel=0,ScrollBarThickness=3,CanvasSize=UDim2.new(0,0,0,450),ClipsDescendants=true,Parent=mainF},{cr(8)})
-	local ct=new("Frame",{Size=UDim2.new(1,-16,0,430),Position=UDim2.fromOffset(8,8),BackgroundTransparency=1,Parent=sc})
+	local pages,tabs={},{}
+	local function sel(n)
+		for k,p in pairs(pages) do p.Visible=(k==n) end
+		for k,b in pairs(tabs) do
+			b.BackgroundColor3=(k==n) and C.Acc or C.Panel
+			b.TextColor3=(k==n) and C.Dark or C.Sub
+		end
+	end
+	for i,n in ipairs({"Stats","Menu","Settings"}) do
+		tabs[n]=btn(mainF,n,UDim2.fromOffset(10,42+(i-1)*34),UDim2.fromOffset(84,30),C.Panel,C.Sub,function() sel(n) end)
+		local props={Size=UDim2.new(1,-114,1,-52),Position=UDim2.fromOffset(104,42),BackgroundColor3=C.Panel,BorderSizePixel=0,Visible=false,ClipsDescendants=true,Parent=mainF}
+		if n=="Menu" then props.ScrollBarThickness=3 props.CanvasSize=UDim2.new(0,0,0,280) end
+		pages[n]=new(n=="Menu" and "ScrollingFrame" or "Frame",props,{cr(8)})
+	end
 
-	-- ===== เก็บของออโต้ =====
-	local pickOn=false
-	local pickRange=15 -- เมตร (สูงสุด 30)
-	local pickFilter=false -- true = เก็บเฉพาะของที่ชื่อ/ข้อความเข้าข่ายของดร็อป
-	local touchOn=false -- true = รวมของที่เก็บด้วยการเดินชน
-	local TEXT_WORDS={"pick","take","loot","collect","grab","get","เก็บ","หยิบ","รับ"}
-	local NAME_WORDS={"drop","loot","pick","item","coin","cash","collect"}
-	local PICK_CD=1.2
-	local pickCount=0
-	local prompts,clicks,touches,pickBusy,attempt={},{},{},{},{}
-	local cnt={P=0,C=0,T=0}
-	local scanned=false
-	local good=nil
-	local pStatus,cntL,namesL
-	local lastPs,lastCnt="",""
-
-	local function setPs(t)
-		if pStatus and t~=lastPs then
-			lastPs=t
-			pStatus.Text=t
-		end
-	end
-	local function addObj(o)
-		if o:IsA("ProximityPrompt") then
-			if prompts[o]==nil then cnt.P=cnt.P+1 end
-			prompts[o]=0
-		elseif o:IsA("ClickDetector") then
-			if clicks[o]==nil then cnt.C=cnt.C+1 end
-			clicks[o]=0
-		elseif o:IsA("TouchInterest") then
-			local p=o.Parent
-			if p and p:IsA("BasePart") then
-				if touches[p]==nil then cnt.T=cnt.T+1 end
-				touches[p]=0
-			end
-		end
-	end
-	local function remObj(o)
-		if prompts[o]~=nil then
-			prompts[o]=nil
-			cnt.P=cnt.P-1
-		end
-		if clicks[o]~=nil then
-			clicks[o]=nil
-			cnt.C=cnt.C-1
-		end
-		if touches[o]~=nil then
-			touches[o]=nil
-			cnt.T=cnt.T-1
-		end
-		pickBusy[o]=nil
-		attempt[o]=nil
-		if o:IsA("TouchInterest") then
-			local p=o.Parent
-			if p and touches[p]~=nil then
-				touches[p]=nil
-				cnt.T=cnt.T-1
-			end
-		end
-	end
+	-- Stats
+	local SP=pages.Stats
+	local avatar=new("ImageLabel",{Size=UDim2.fromOffset(32,32),Position=UDim2.fromOffset(10,8),BackgroundColor3=C.Line,Parent=SP},{cr(16)})
 	task.spawn(function()
-		local n=0
-		for _,o in ipairs(workspace:GetDescendants()) do
-			addObj(o)
-			n=n+1
-			if n%800==0 then task.wait() end
-		end
-		scanned=true
+		local ok,img=pcall(function() return P:GetUserThumbnailAsync(lp.UserId,Enum.ThumbnailType.HeadShot,Enum.ThumbnailSize.Size48x48) end)
+		if ok then avatar.Image=img end
 	end)
-	table.insert(conns,workspace.DescendantAdded:Connect(addObj))
-	table.insert(conns,workspace.DescendantRemoving:Connect(remObj))
+	local nameL=lbl(SP,lp.DisplayName,15,C.Text,true,UDim2.fromOffset(50,8),UDim2.new(1,-60,0,32))
+	nameL.TextTruncate=Enum.TextTruncate.AtEnd
+	local vals={}
+	for i,k in ipairs({"FPS","Ping","Session"}) do
+		local y=50+(i-1)*26
+		lbl(SP,k,14,C.Sub,false,UDim2.fromOffset(12,y),UDim2.fromOffset(100,20))
+		vals[k]=lbl(SP,"-",14,C.Text,true,UDim2.new(0.5,0,0,y),UDim2.new(0.5,-12,0,20),Enum.TextXAlignment.Right)
+	end
+	local t0,acc,fr=os.clock(),0,0
+	table.insert(conns,RS.Heartbeat:Connect(function(dt)
+		fr=fr+1
+		acc=acc+dt
+		if acc<0.5 then return end
+		local fps=math.floor(fr/acc+0.5)
+		fr=0
+		acc=0
+		if not SP.Visible then return end
+		local ping=0
+		pcall(function() ping=math.floor(St.Network.ServerStatsItem["Data Ping"]:GetValue()) end)
+		local t=math.floor(os.clock()-t0)
+		vals.FPS.Text=tostring(fps)
+		vals.Ping.Text=ping.." ms"
+		vals.Session.Text=string.format("%d:%02d",math.floor(t/60),t%60)
+	end))
 
-	local function objPos(o)
-		local p=o.Parent
-		if not p then return nil end
-		if p:IsA("BasePart") then return p.Position end
-		if p:IsA("Attachment") then return p.WorldPosition end
-		if p:IsA("Model") then
-			local ok,cf=pcall(function() return p:GetPivot() end)
-			if ok then return cf.Position end
-		end
-		local bp=p:FindFirstAncestorWhichIsA("BasePart")
-		if bp then return bp.Position end
-		return nil
+	-- ตัวเป้า (cs=ขนาด, ox/oy=ตำแหน่งขยับ, th=ความหนาเส้น)
+	local cs,ox,oy,th=20,0,0,2
+	local cross=new("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Size=UDim2.fromOffset(0,0),BackgroundTransparency=1,Visible=false,ZIndex=5,Parent=gui})
+	local function bar(z,col) return new("Frame",{AnchorPoint=Vector2.new(0.5,0.5),BackgroundColor3=col,BorderSizePixel=0,ZIndex=z,Parent=cross}) end
+	local oH,oV=bar(5,Color3.new(0,0,0)),bar(5,Color3.new(0,0,0))
+	local cH,cV=bar(6,Color3.new(1,1,1)),bar(6,Color3.new(1,1,1))
+	local function lay()
+		cH.Size=UDim2.fromOffset(cs,th)
+		cV.Size=UDim2.fromOffset(th,cs)
+		oH.Size=UDim2.fromOffset(cs+2,th+2)
+		oV.Size=UDim2.fromOffset(th+2,cs+2)
+		cross.Position=UDim2.new(0.5,ox,0.5,oy)
 	end
-	local function hasWord(s,list)
-		s=string.lower(s)
-		for _,w in ipairs(list) do
-			if s:find(w,1,true) then return true end
-		end
-		return false
-	end
-	local function matchName(o)
-		local pn=o.Parent and o.Parent.Name or ""
-		return hasWord(pn,NAME_WORDS) or hasWord(o.Name,NAME_WORDS)
-	end
-	local function matchPrompt(o)
-		if not pickFilter then return true end
-		local s=""
-		pcall(function() s=o.ActionText.." "..o.ObjectText end)
-		if hasWord(s,TEXT_WORDS) then return true end
-		return matchName(o) or hasWord(o.Parent and o.Parent.Parent and o.Parent.Parent.Name or "",NAME_WORDS)
-	end
+	lay()
 
-	-- วิธีเก็บของแบบพรอมต์: fire -> hold -> key (สลับเองเมื่อไม่ติด)
-	local order={"fire","hold","key"}
-	local function pickMethod(pr)
-		local n=attempt[pr] or 0
-		if good and n==0 then return good end
-		local list={}
-		for _,m in ipairs(order) do
-			if m~="fire" or fireproximityprompt then table.insert(list,m) end
+	-- ESP (วาดบนจอเอง ย่อตามระยะ เขียนเฉพาะค่าที่เปลี่ยน)
+	local espOn,hpOn,distOn=false,false,false
+	local maxDist=3000
+	local espGui=new("ScreenGui",{Name="NovaESPLayer",ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=40})
+	local espHost=attach(espGui)
+	if espHost then
+		for _,c in ipairs(espHost:GetChildren()) do
+			if c.Name=="NovaESPLayer" and c~=espGui then c:Destroy() end
 		end
-		return list[n%#list+1]
 	end
-	local function runPrompt(pr,m)
-		pcall(function()
-			pr.RequiresLineOfSight=false
-			pr.HoldDuration=0
-			if pr.MaxActivationDistance<pickRange+2 then pr.MaxActivationDistance=pickRange+2 end
-		end)
-		if m=="fire" then
-			pcall(function() fireproximityprompt(pr) end)
-		elseif m=="hold" then
-			pcall(function()
-				pr:InputHoldBegin()
-				task.wait(0.1)
-				pr:InputHoldEnd()
-			end)
+	local items,cache={},{}
+	local function getItem(p)
+		local it=items[p]
+		if it then return it end
+		local box=new("Frame",{BackgroundTransparency=1,BorderSizePixel=0,Visible=false,Parent=espGui})
+		local st=new("UIStroke",{Color=Color3.new(1,1,1),Thickness=1,Enabled=espOn,Parent=box})
+		local hpBg=new("Frame",{BackgroundColor3=Color3.new(0,0,0),BorderSizePixel=0,Visible=hpOn,Parent=box})
+		local hpFill=new("Frame",{AnchorPoint=Vector2.new(0,1),Position=UDim2.new(0,0,1,0),Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.fromRGB(80,255,120),BorderSizePixel=0,Parent=hpBg})
+		local txt=new("TextLabel",{BackgroundTransparency=1,TextColor3=Color3.new(1,1,1),TextStrokeTransparency=0.3,Font=Enum.Font.GothamBold,TextSize=10,Text="",Position=UDim2.new(0.5,-30,1,2),Size=UDim2.fromOffset(60,12),Visible=distOn,Parent=box})
+		it={box=box,st=st,hpBg=hpBg,hpFill=hpFill,txt=txt,vis=false}
+		items[p]=it
+		return it
+	end
+	local function applyFlags()
+		for _,it in pairs(items) do
+			it.st.Enabled=espOn
+			it.hpBg.Visible=hpOn
+			it.txt.Visible=distOn
+		end
+	end
+	local function step()
+		local cam=workspace.CurrentCamera
+		if not cam then return end
+		local k=cam.ViewportSize.Y/(2*math.tan(math.rad(cam.FieldOfView)*0.5))
+		local mh=lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+		local myPos=mh and mh.Position or cam.CFrame.Position
+		for p,c in pairs(cache) do
+			local it=items[p] or getItem(p)
+			local hrp=c.hrp
+			local show=false
+			if hrp.Parent then
+				local pos=hrp.Position
+				local d=(pos-myPos).Magnitude
+				if d<=maxDist then
+					local v,on=cam:WorldToViewportPoint(pos)
+					if on then
+						show=true
+						local pps=k/v.Z
+						local hq=math.max(math.floor(6.2*pps+0.5),4)
+						local wq=math.max(math.floor(hq*0.55+0.5),2)
+						local x=math.floor(v.X-wq/2+0.5)
+						local y=math.floor(v.Y-3*pps+0.5)
+						if x~=it.x or y~=it.y then
+							it.x=x
+							it.y=y
+							it.box.Position=UDim2.fromOffset(x,y)
+						end
+						if hq~=it.h or wq~=it.w then
+							it.h=hq
+							it.w=wq
+							it.box.Size=UDim2.fromOffset(wq,hq)
+							local gap=math.clamp(math.floor(hq*0.08),2,5)
+							local bw=math.clamp(math.floor(hq/45),2,4)
+							it.hpBg.Position=UDim2.new(0,-(gap+bw),0,0)
+							it.hpBg.Size=UDim2.new(0,bw,1,0)
+							it.st.Thickness=hq>150 and 2 or 1
+							it.txt.TextSize=math.clamp(math.floor(hq/6),8,12)
+						end
+						if hpOn then
+							local hum=c.hum
+							local fq=math.floor(math.clamp(hum.Health/math.max(1,hum.MaxHealth),0,1)*50+0.5)
+							if fq~=it.f then
+								it.f=fq
+								local f=fq/50
+								it.hpFill.Size=UDim2.fromScale(1,f)
+								it.hpFill.BackgroundColor3=Color3.fromHSV(f*0.33,1,1)
+							end
+						end
+						if distOn then
+							local dm=math.floor(d)
+							if dm~=it.d then
+								it.d=dm
+								it.txt.Text=dm.." m"
+							end
+						end
+					end
+				end
+			end
+			if show~=it.vis then
+				it.vis=show
+				it.box.Visible=show
+			end
+		end
+	end
+	local espConn
+	local function refreshLoop()
+		applyFlags()
+		if espOn or hpOn or distOn then
+			if not espConn then espConn=RS.RenderStepped:Connect(step) end
 		else
-			pcall(function()
-				local vim=game:GetService("VirtualInputManager")
-				local k=pr.KeyboardKeyCode
-				if k==Enum.KeyCode.Unknown then k=Enum.KeyCode.E end
+			if espConn then
+				espConn:Disconnect()
+				espConn=nil
+			end
+			for _,it in pairs(items) do
+				it.vis=false
+				it.box.Visible=false
+			end
+		end
+	end
+	local function track(p)
+		if p==lp then return end
+		local function onChar(ch)
+			task.spawn(function()
+				local hrp=ch:WaitForChild("HumanoidRootPart",10)
+				local hum=ch:WaitForChild("Humanoid",10)
+				if hrp and hum and ch.Parent then cache[p]={hrp=hrp,hum=hum} end
+			end)
+		end
+		table.insert(conns,p.CharacterAdded:Connect(onChar))
+		table.insert(conns,p.CharacterRemoving:Connect(function()
+			cache[p]=nil
+			local it=items[p]
+			if it then
+				it.vis=false
+				it.box.Visible=false
+			end
+		end))
+		if p.Character then onChar(p.Character) end
+	end
+	for _,p in ipairs(P:GetPlayers()) do track(p) end
+	table.insert(conns,P.PlayerAdded:Connect(track))
+	table.insert(conns,P.PlayerRemoving:Connect(function(p)
+		cache[p]=nil
+		local it=items[p]
+		if it then
+			it.box:Destroy()
+			items[p]=nil
+		end
+	end))
+
+	-- Menu
+	local M=pages.Menu
+	local secs={}
+	local relayout
+	local function section(title,h)
+		local hd=new("Frame",{Size=UDim2.new(1,-16,0,28),Position=UDim2.fromOffset(8,8),BackgroundColor3=C.Acc,BackgroundTransparency=0.8,BorderSizePixel=0,Parent=M},{cr(8)})
+		lbl(hd,title,13,C.Acc,true,UDim2.fromOffset(10,4),UDim2.new(1,-50,0,20))
+		local ct=new("Frame",{Size=UDim2.new(1,-16,0,h),Position=UDim2.fromOffset(8,42),BackgroundTransparency=1,Parent=M})
+		local s={head=hd,content=ct,h=h,folded=false}
+		table.insert(secs,s)
+		local fb
+		fb=btn(hd,"-",UDim2.new(1,-34,0,2),UDim2.fromOffset(30,24),C.Acc,C.Dark,function()
+			s.folded=not s.folded
+			fb.Text=s.folded and "+" or "-"
+			ct.Visible=not s.folded
+			relayout()
+		end)
+		return ct,s
+	end
+
+	local content,s1=section("เป้ากลางหน้าจอ",36)
+	local fx=new("Frame",{Size=UDim2.new(1,0,0,150),Position=UDim2.fromOffset(0,36),BackgroundTransparency=1,Visible=false,Parent=content})
+	lbl(content,"เป้า",13,C.Text,false,UDim2.fromOffset(4,2),UDim2.new(1,-60,0,20))
+	sw(content,UDim2.new(1,-48,0,0),false,function(on)
+		cross.Visible=on
+		fx.Visible=on
+		s1.h=on and 186 or 36
+		content.Size=UDim2.new(1,-16,0,s1.h)
+		relayout()
+	end)
+	lbl(fx,"ขนาด",12,C.Sub,false,UDim2.fromOffset(0,4),UDim2.fromOffset(40,24))
+	for _,d in ipairs({{"-",44,-4},{"+",86,4}}) do
+		btn(fx,d[1],UDim2.fromOffset(d[2],2),UDim2.fromOffset(36,28),C.Line,C.Text,function() cs=math.clamp(cs+d[3],8,80) lay() end)
+	end
+	lbl(fx,"สี",12,C.Sub,false,UDim2.fromOffset(0,42),UDim2.fromOffset(40,24))
+	local cols={Color3.fromRGB(255,255,255),Color3.fromRGB(255,70,70),Color3.fromRGB(80,255,120),Color3.fromRGB(80,200,255),Color3.fromRGB(255,230,70),Color3.fromRGB(230,100,255)}
+	for i,col in ipairs(cols) do
+		btn(fx,"",UDim2.fromOffset(44+(i-1)*33,40),UDim2.fromOffset(28,28),col,col,function()
+			cH.BackgroundColor3=col
+			cV.BackgroundColor3=col
+		end)
+	end
+	lbl(fx,"ขยับ",12,C.Sub,false,UDim2.fromOffset(0,82),UDim2.fromOffset(40,24))
+	for _,d in ipairs({{"<",44,-2,0},{"^",78,0,-2},{"v",112,0,2},{">",146,2,0}}) do
+		btn(fx,d[1],UDim2.fromOffset(d[2],80),UDim2.fromOffset(30,28),C.Line,C.Text,function() ox=ox+d[3] oy=oy+d[4] lay() end)
+	end
+	btn(fx,"กลาง",UDim2.fromOffset(184,80),UDim2.fromOffset(56,28),C.Line,C.Text,function() ox=0 oy=0 lay() end)
+
+	-- ความหนาเส้นเป้า (1-10)
+	lbl(fx,"หนา",12,C.Sub,false,UDim2.fromOffset(0,122),UDim2.fromOffset(40,24))
+	local thL=lbl(fx,tostring(th),13,C.Acc,true,UDim2.fromOffset(128,122),UDim2.fromOffset(30,24),Enum.TextXAlignment.Center)
+	for _,d in ipairs({{"-",44,-1},{"+",86,1}}) do
+		btn(fx,d[1],UDim2.fromOffset(d[2],120),UDim2.fromOffset(36,28),C.Line,C.Text,function()
+			th=math.clamp(th+d[3],1,10)
+			thL.Text=tostring(th)
+			lay()
+		end)
+	end
+
+	local ec=section("มองกรอบ (ESP)",150)
+	local function row(y,text,fn)
+		lbl(ec,text,13,C.Text,false,UDim2.fromOffset(4,y+2),UDim2.new(1,-60,0,20))
+		sw(ec,UDim2.new(1,-48,0,y),false,fn)
+	end
+	row(0,"มองกรอบ",function(on) espOn=on refreshLoop() end)
+	row(32,"มองหลอดเลือด",function(on) hpOn=on refreshLoop() end)
+	row(64,"มองระยะห่าง",function(on) distOn=on refreshLoop() end)
+	lbl(ec,"ระยะมองสูงสุด",13,C.Text,false,UDim2.fromOffset(4,98),UDim2.new(1,-90,0,20))
+	local rVal=lbl(ec,"3000 m",13,C.Acc,true,UDim2.new(1,-84,0,98),UDim2.fromOffset(80,20),Enum.TextXAlignment.Right)
+	local setR=slider(ec,UDim2.fromOffset(8,134),-16,50,3000,10,function(v)
+		maxDist=v
+		rVal.Text=v.." m"
+	end,M)
+	setR(3000)
+
+	relayout=function()
+		local y=8
+		for _,s in ipairs(secs) do
+			s.head.Position=UDim2.fromOffset(8,y)
+			s.content.Position=UDim2.fromOffset(8,y+34)
+			y=y+34+(s.folded and 0 or (s.h+8))
+		end
+		M.CanvasSize=UDim2.new(0,0,0,y)
+	end
+	relayout()
+
+	-- Settings
+	local S=pages.Settings
+	lbl(S,"ความเข้มหน้าต่าง",14,C.Text,true,UDim2.fromOffset(12,12),UDim2.fromOffset(160,20))
+	local opL=lbl(S,"100",14,C.Acc,true,UDim2.new(1,-62,0,12),UDim2.fromOffset(50,20),Enum.TextXAlignment.Right)
+	local setOp,getOp=slider(S,UDim2.fromOffset(14,56),-28,10,100,1,function(v)
+		opL.Text=tostring(v)
+		local tr=1-v/100
+		mainF.BackgroundTransparency=tr
+		for _,p in pairs(pages) do p.BackgroundTransparency=tr end
+	end)
+	btn(S,"-",UDim2.fromOffset(12,96),UDim2.fromOffset(60,34),C.Line,C.Text,function() setOp(getOp()-10) end)
+	btn(S,"+",UDim2.fromOffset(80,96),UDim2.fromOffset(60,34),C.Line,C.Text,function() setOp(getOp()+10) end)
+	lbl(S,"ลากแถบ หรือกด - + (10-100)",12,C.Sub,false,UDim2.fromOffset(12,140),UDim2.new(1,-24,0,18))
+	lbl(S,"กด - ที่หัวแผงเพื่อพับเป็นวงกลม",12,C.Sub,false,UDim2.fromOffset(12,160),UDim2.new(1,-24,0,18))
+
+	-- วงกลมตอนพับ
+	local circle=new("TextButton",{Size=UDim2.fromOffset(44,44),Position=UDim2.fromOffset(20,120),BackgroundColor3=C.Acc,Text="N",TextColor3=C.Dark,Font=Enum.Font.GothamBold,TextSize=18,AutoButtonColor=false,Visible=false,ZIndex=10,Parent=gui},{cr(22)})
+	drag(head,mainF)
+	drag(circle,circle,function() circle.Visible=false mainF.Visible=true end)
+	btn(head,"-",UDim2.new(1,-66,0,5),UDim2.fromOffset(26,26),C.Panel,C.Text,function()
+		local p=mainF.AbsolutePosition
+		circle.Position=UDim2.fromOffset(p.X,p.Y)
+		mainF.Visible=false
+		circle.Visible=true
+	end)
+	btn(head,"X",UDim2.new(1,-34,0,5),UDim2.fromOffset(26,26),C.Panel,C.Text,function()
+		if espConn then espConn:Disconnect() espConn=nil end
+		for _,c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+		conns={}
+		espGui:Destroy()
+		gui:Destroy()
+	end)
+
+	sel("Stats")
+	setOp(100)
+end
+
+local ok,err=xpcall(main,function(e) return tostring(e) end)
+if not ok then showError(err) end
+-- END
+um.KeyCode.E end
 				vim:SendKeyEvent(true,k,false,game)
 				task.wait(0.1)
 				vim:SendKeyEvent(false,k,false,game)
